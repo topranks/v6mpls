@@ -37,26 +37,26 @@ The IPv4 route PE1 learns from CE1 is announced to PE2 with a next-hop of the PE
 
 ### MPLS Origins
 
-It is easy to forget today that MPLS was in development before longest-prefix matching in hardware was possible.  Back when telco's were pushing technologies such as [ATM](https://en.wikipedia.org/wiki/Asynchronous_Transfer_Mode), which switched "cells" based on exact-matches of fixed-length IDs.  MPLS initially aimed to bridge this gap and provide a way for high-speed forwarding of IP packets using similar hardware.  [RFC 3031](https://www.rfc-editor.org/info/rfc3031/#section-2.1) alludes to this stating _"MPLS forwarding can be done by switches which are capable of doing label lookup and replacement, but are either not capable of analyzing the network layer headers, or are not capable of analyzing the network layer headers at adequate speed."_
+It is easy to forget today that MPLS was in development before longest-prefix matching in hardware was possible.  Back when telco's were pushing technologies such as [ATM](https://en.wikipedia.org/wiki/Asynchronous_Transfer_Mode), which switched "cells" based on exact-matches of fixed-length IDs.  MPLS initially aimed to bridge the gap and provide a way for high-speed forwarding of IP packets using similar hardware.  [RFC 3031](https://www.rfc-editor.org/info/rfc3031/#section-2.1) alludes to this stating _"MPLS forwarding can be done by switches which are capable of doing label lookup and replacement, but are either not capable of analyzing the network layer headers, or are not capable of analyzing the network layer headers at adequate speed."_
 
-By the time MPLS was being widely deployed hardware had begun to catch up, and hardware-based forwarding of IP packets was getting more common.  Nonetheless the history is worth bearing in mind when examining how MPLS operates.  Many design choices seek to minimise the number of packet header inspections needed, or forwarding table lookups required.
+By the time MPLS was being widely deployed hardware had begun to catch up, and hardware-based LPM forwarding was getting more common.  Nonetheless the history is worth bearing in mind when examining how MPLS operates.  Many design choices seek to minimise the number of packet header inspections needed, or forwarding table lookups required.  That's still a good design goal today, but it was much more  important with the limited capabilities of 1990s switches.
 
 ### Ultimate Hops and Pops
 
 This is not, in fact, a cheesy 80s hip hop compilation.
 
-[Penultimate Hop Popping](https://www.rfc-editor.org/info/rfc3031/#section-3.16) (PHP) defines a method by which the last 'P' router can **pop** the outer label from a packet before it is sent to the egress PE.  This is also known as *implicit null*.  The RFC explains that it allows the egress PE *"to do a single lookup"* on the resulting packet, rather than having to first look at the popped label and then examine what's inside.  The rationale for this optimisation is probably best considered in light of the previous section.
+[Penultimate Hop Popping](https://www.rfc-editor.org/info/rfc3031/#section-3.16) (PHP) defines a method by which the last 'P' router can **pop** the outer label from a packet before it is sent to the egress PE.  This is also known as *implicit null*.  The RFC explains that it allows the egress PE *"to do a single lookup"* on the resulting packet, rather than having to first inspect a packet's label and then examine what's inside.  The rationale for this optimisation is probably best considered in light of the previous section.
 
-If the last P router *does not* remove the outer label we call it **ultimate hop popping" (UHP)**.  Meaning the LSP label is instead popped at the _ultimate hop_, the egress PE.  The standards give us two variants of this mode:
+If the last P router *does not* remove the outer label we call it **ultimate hop popping" (UHP)**.  Meaning the incoming label is instead popped at the _ultimate hop_, the egress PE.  The standards give us two variants of this mode:
 
 * *Explicit-null* means the last P router swaps the incoming label with a well-known generic one
-  * 0 is used if the LSP is built for an IPv4 prefix
-  * 2 is used if the LSP is built for an IPv6 prefix
+  * 0 is used if the label is bound to an IPv4 prefix
+  * 2 is used if the label is bound to an IPv6 prefix
 * *Non-null* means the last P router swaps the incoming label with an arbitrary label chosen by the PE
 
-Putting it all together leaves us with three separate ways the last P router can behave.  For this post I will call this the "LSP mode" and give each a number, as we come back to them frequently.  Which gets used depends on how the PE signals the LSP to begin with, as shown below:
+Putting it all together there are three ways the last P router can behave.  For this post I will call this the "Last P Mode" and give each a number, as we come back to them frequently.  Which gets used depends on how the PE signals the label information to P routers in the first place:
 
-|No| LSP Mode | P router label operation | PE LSP Signalling: LDP Label | PE LSP Signalling: SR IS-IS Flags |
+|No| Last P Mode | P router label operation | PE Signalling: LDP Label | PE Signalling: IS-IS SR Flags |
 |--|---|---|---|---|
 |1| **UHP / Non-Null** | SWAP → arbitrary label | Any arbitrary label | P=1, E=0 |
 |2| **UHP / Explicit Null** | SWAP → 0 (IPv4) / 2 (IPv6) | 0 (IPv4 FEC) / 2 (IPv6 FEC) | P=1, E=1 |
@@ -64,45 +64,45 @@ Putting it all together leaves us with three separate ways the last P router can
 
 ### BGP-LU, Label Stacks and Overlays
 
-To add to the fun there are also several BGP address families which include a label attribute when announcing routes.  When these address families are used the ingress PE will add the label from BGP as an "inner" or "service" label, and then apply the label for the LSP (associated with the BGP next-hop IP).  
+To add to the fun there are also several BGP address families which include a label attribute when announcing routes.  When these address families are used the ingress PE will add the label from BGP as an "inner" or "service" label, and then add the label associated to the route's next-hop as outer label.
 
-This results in two labels on the packet, which can be thought of as a "stack" (hence push/pop/swap terminology as in the last sectoin).  The bottom label is the one from BGP, the topmost label is the one for the LSP.
+This results in two labels on the packet, which can be thought of as a "stack" (hence push/pop/swap terminology as in the last section).  The bottom label is the one from BGP, the topmost label is the one bound to the egress PE loopback by the IGP (or LDP).
 
-[BGP Labelled Unicast](https://www.rfc-editor.org/info/rfc8277/) is a BGP SAFI which attaches a label to regular unicast BGP routes.  It is used in the [6PE](https://www.rfc-editor.org/info/rfc4798) standard to include a label with IPv6 routes announced with IPv4 next-hops.  The use of an inner label in this way provides flexibility, separating the address-family of the IP payload from the address family of the LSP destination (PE loopback / BGP next-hop).  When the egress PE receives a packet with the label it announced in BGP it knows the address family of the inner packet from that label.
+[BGP Labelled Unicast](https://www.rfc-editor.org/info/rfc8277/) is a BGP SAFI which attaches a label to regular unicast BGP routes.  It is used in the [6PE](https://www.rfc-editor.org/info/rfc4798) standard to include a label with IPv6 routes announced with IPv4 next-hops.  The use of an inner label in this way provides flexibility, separating the address-family of the IP payload from the address family of the destination (PE loopback / BGP next-hop).  When the egress PE sees a packet with this label it announced in BGP it knows the address family, and thus what routing table to look up the destination in.
 
 Several other BGP address families, like [VPNv4](https://www.rfc-editor.org/info/rfc4364/) and [EVPN](https://www.rfc-editor.org/info/rfc9136/), also send labels along with routes.  In both cases the service label included in BGP announcements represents a specific VRF table on the egress PE.
 
-Our desire in this post is to avoid having to send labels in BGP, and instead explore what happens when plain old unicast BGP is used.  So we'd rather not use BGP-LU.  We definitely do not want to use VPNv4 or EVPN, as we do not want to put the CE IPv4 routes into a VRF, though that is also a viable approach.
+Here I want to avoid sending labels in BGP, though it's a perfectly valid approach.  That means using regular unicast BGP rather than BGP-LU.  And definitely not VPNv4 or EVPN, as which would require defining a VRF for the IPv4 internet table.
 
 ### 4PE
 
 The 4PE draft tries to codify how IPv4 packets can be sent over a core MPLS network.  Rather than define new protocol elements it describes how existing building blocks can be used to achieve the desired result.  IMO it is not the easiest read, but to surmise it describes the following deployment options:
 
-|Section|LSP Mode|Description|
+|Section|Last P Mode|Description|
 |-------|-----------|--------|
-|[8.1](https://datatracker.ietf.org/doc/html/draft-mishra-idr-v4-islands-v6-core-4pe-10#name-deployment-mode-1-arbitrary)|1|BGP-LU based, arbitrary outer label used by LSP on last hop, inner label tells egress PE how to forward payload|
-|[8.2](https://datatracker.ietf.org/doc/html/draft-mishra-idr-v4-islands-v6-core-4pe-10#name-deployment-mode-2-explicit-)|2|BGP-LU based, IPv6 explicit-null label of 2 used by LSP on last hop, but payload is another MPLS packet (invalid according to RFC3032 2.1.4.iii).  The inner label tells egress PE how to forward payload|
+|[8.1](https://datatracker.ietf.org/doc/html/draft-mishra-idr-v4-islands-v6-core-4pe-10#name-deployment-mode-1-arbitrary)|1|BGP-LU based, arbitrary outer label used on last hop, inner label tells egress PE how to forward payload|
+|[8.2](https://datatracker.ietf.org/doc/html/draft-mishra-idr-v4-islands-v6-core-4pe-10#name-deployment-mode-2-explicit-)|2|BGP-LU based, IPv6 explicit-null label of 2 used on last hop, but payload is another MPLS packet (invalid according to RFC3032 2.1.4.iii).  The inner label tells egress PE how to forward payload|
 |[8.3](https://datatracker.ietf.org/doc/html/draft-mishra-idr-v4-islands-v6-core-4pe-10#name-deployment-mode-3-implicit-)|3|BGP-LU based, PHP at last P so only the label from BGP is on packet when it reaches egress PE.  This label tells egress PE how to forward payload.|
-|[8.4](https://datatracker.ietf.org/doc/html/draft-mishra-idr-v4-islands-v6-core-4pe-10#name-arbitrary-topmost-with-cust)|1|Regular unicast BGP, no service label from BGP.  The same arbitrary label is used by LSP on last hop, whether the payload is IPv4 or IPv6|
-|[8.5](https://datatracker.ietf.org/doc/html/draft-mishra-idr-v4-islands-v6-core-4pe-10#name-explicit-null-topmost-with-c)|2|Regular unicast BGP, no service label from BGP.  IPv6 explicit null label is used by LSP on last hop, for both IPv6 and IPv4.  This results in label of 2 with payload of an IPv4 packet, which isn't valid according to standards.|
+|[8.4](https://datatracker.ietf.org/doc/html/draft-mishra-idr-v4-islands-v6-core-4pe-10#name-arbitrary-topmost-with-cust)|1|Regular unicast BGP, no service label from BGP.  The same arbitrary label is used on last hop, whether the payload is IPv4 or IPv6|
+|[8.5](https://datatracker.ietf.org/doc/html/draft-mishra-idr-v4-islands-v6-core-4pe-10#name-explicit-null-topmost-with-c)|2|Regular unicast BGP, no service label from BGP.  IPv6 explicit null label is used on last hop, for both IPv6 and IPv4.  This results in label of 2 with payload of an IPv4 packet, which isn't valid according to standards.|
 
 Modes 8.1-8.3 use BGP-LU and thus two labels across the core. There is always an MPLS packet across last hop from P to PE, even with implicit null, and the problem of determining what address family the payload belongs to on the PE is solved with the second/inner label distributed in BGP.
 
 Modes 8.4 and 8.5 use no inner label, so the egress PE receives both IPv4 and IPv6 packets from the last P with the same label.  That label will either be '2' (technically invalid for an IPv4 payload), or an arbitrary label it signalled for its IPv6 loopback.  In either case the label does not convey the IP version of the packet within.  So the PE needs to inspect the payload twice, once to check the IP version, and then to find the destination IP in the IP header and route it based on the appropriate table.
 
-There is no mode defined which uses implicit null without BGP-LU.  That would involve sending a raw IPv4 packet from P to PE, likely the authors excluded this as it breaks the concept of an "IPv6-only" core.
+There is no mode defined which uses implicit null without BGP-LU.  That would involve sending a raw IPv4 packet from P to PE, I guess the authors excluded this as it breaks the concept of an "IPv6-only" core.
 
 ### IP header inspection
 
-The original MPLS standards are a little unclear about when routers may need to inspect the IP payload of labelled packets.  We know many platforms of the time were unable to do this kind of packet recirculation and inspect headers multiple times (still true today in some cases), but its worth knowing what the standards say:
+The original MPLS standards are a little unclear about when routers may need to inspect the IP payload of labelled packets.  Many older routers were unable to do this kind of packet recirculation and inspect headers multiple times (still true today in some cases), but its worth knowing what the standards say:
 
 [RFC3031 section 2.1](https://www.rfc-editor.org/info/rfc3031/#section-2.1) states that _"In the MPLS forwarding paradigm, once a packet is assigned to a FEC, no further header analysis is done by subsequent routers; all forwarding is driven by the labels."_
 
 [RFC3032 section 2.2](https://www.ietf.org/ietf-ftp/rfc/rfc3032.html#section-2.2) states that _"the identity of the network layer protocol must be inferable from the value of the label which is popped from the bottom of the stack"_.  But then immediately goes on to say that _"the label must be one which is used ONLY for packets of a particular network layer, or the label must be one which is used ONLY for a specified set of network layer protocols, where packets of the specified network layers can be distinguished by inspection of the network layer header."_
 
-That last sentence would seem to provide for a single label to carry both IPv4 or IPv6 packets, and allow routers to inspect the "network layer header" (IP version) to distinguish between them (the behaviour required in 4PE modes 8.4 and 8.5.)
+That last sentence would seem to provide for a single label to carry both IPv4 or IPv6 packets, with routers inspecting the "network layer header" (IP version) to distinguish between them (the behaviour required in 4PE modes 8.4 and 8.5.)
 
-## Labs Images
+## Lab Images
 
 The labs have containerlab 'kinds' that expect to find the following image names locally available in docker.  Users may need to "docker tag" the name of their equivalent images to match these, or update the YAML topology files to reference the names they have locally:
 
@@ -138,20 +138,93 @@ More detailed analysis of how each vendor behaved can be found in the specific l
 
 ### Juniper
 
-All LSP Modes work in the Juniper labs, though at first I could not get any of them to work.  It seems the trick for LSP Modes 1 and 2 is to ensure that "family inet" is configured (with no addressing) on the PE interfaces connected to the P router.  
+With Segment Routing, The Juniper devices were able to forward the IPv4 packets without problem for all three "Last P Modes".  The interfaces between P and PE routers need to have "family inet" configured on them, but no address or other configuration within that is needed.
 
-Without that the packets make it to the egress PE, but they drop the packets on receipt.  When we add "family inet" to the interface the packet arrives on the Juniper pops the MPLS label, and then **inspects the payload to see what IP version it is, and routes it.**  This even happens when the invalid combination of Label 2 + IPv4 payload arrives.
+In all cases the routers are inspecting the IP packet version after the last label is removed - whether at P with implicit null or on PE - and using that to determine which IP routing table to use when finding the external destination.
 
-To make LSP mode 3 (implicit null) work the "family inet" also needs to be configured on the P router side of this link.  I guess that makes sense to enable it transmit the raw IPv4 packet.
+In mode 2 / explicit null the packet gets sent with a label of '2', expected based on the flags set for the prefix-SID.  But it results in an invalid MPLS packet on the wire, with outer label=2, and an IPv4 payload.  From tcpdump:
+```
+18:15:20.803764 aa:c1:ab:1c:a4:04 > aa:c1:ab:aa:c0:85, ethertype MPLS unicast (0x8847), length 102: MPLS (label 2 (IPv6 explicit NULL), tc 0, [S], ttl 62)
+	 [version 4 != 6] (invalid)
+```
 
-BGP-LU modes did not seem to be possible, configuring "extended-nexthop" - required to set IPv6 next-hops for IPv4 routes - does not seem to be an option within the "labelled-unicast" address family.  If you hack it by using a routing-policy to change the next-hop to the IPv6 loopback on the far-side PE traffic will flow, but that's messy.
+And indeed the egress PE pops the label of 2 but then routes it in the correct IPv4 routing table.  Even though the MPLS forwarding table indicates this should always mean inet6.0 is used:
+```
+admin@pe2> show route table mpls.0 label 2 exact 
 
-### Arista 
+mpls.0: 11 destinations, 11 routes (11 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+2                  *[MPLS/0] 03:50:54, metric 1
+                       to table inet6.0
+```
+
+But hey if it works it works!
+
+#### LDP
+
+I also tested LDP with Juniper which was less successful.  It works fine for mode 3 / implicit-null, but with explicit null the packet arrives at the egress PE with label of 2 again, and the PE always drops it (with or without 'family inet' on the incoming interface).  And I couldn't find a way to get mode 1 / UHP with LDP, for IPv6 or IPv4 packets.
+
+#### BGP-LU
+
+I also tested BGP-LU for the sake of completeness, but it also does not work.  Configuring "extended-nexthop" - required to set IPv6 next-hops for IPv4 routes - does not seem to be an option within the "labelled-unicast" address family.  So the box supports RFC8950 and RFC8277 separately, but they can't be combined.
+
+### Arista
+
+Arista worked much the same as Juniper, all three modes worked.  Modes 1 and 2 worked the same.  Again we see the invalid packet with label=2 and payload=IPv4 when explicit null is used, but the egress PE correctly detects the IP version and forwards it to CE.
+
+One interesting node when implicit null is used (for example), we can see "payload autoDecide" after the pop operation on the P router, referring to the fact it needs to inspect the payload to know what EtherType to use (the interface and MAC information it sends on is still static based on the label).
+```
+p#show mpls lfib route 900003
+MPLS forwarding table (Label [metric] Vias) - 1 routes 
+MPLS next-hop resolution allow default route: False
+...
+ IP    900003   [1], 2001:db8:10::3/128
+                via M, fe80::a8c1:abff:fec9:1473, pop
+                 payload autoDecide, ttlMode uniform, apply egress-acl
+                 interface Ethernet2/1
+ ```
+
+#### Explicit NULL imposition on prefixes resolving over MPLS tunnels
+
+Arista also has an interesting feature that can be configured which they call "Explicit NULL imposition on prefixes resolving over MPLS tunnels".  This can be configured by applying the following on the PE routers:
+```
+router general
+   route forwarding label explicit-null tunnel af-mismatch
+```
+
+This [brief description](https://www.arista.com/en/support/toi/tag/mpls) is all I can find online from Arista about it: _For MPLS forwarded traffic the tunnel destination needs to know the address-family of the payload IP/IPv6 packet to correctly parse the header. On some platforms this address-family is deduced from the address family of the Bottom of stack (BOS) MPLS label seen by the router or by relying on the Ether Type in the Ethernet header._
+
+What this appears to do is detect the case when a route's next-hop is form a different address family, and if that next-hop is bound to an MPLS tunnel add the appropriate "explicit null" label for the packet type before the transport label.
+
+So for our case with IPv4 routes and an IPv6 next-hop / prefix-SID, it first adds label 0 for IPv4, and then adds the label bound to the IPv6 next-hop.  In terms of the data-plane things end up working similar to how the BGP-LU based 4PE modes describe, except we have not communicated the label in BGP, the ingress PE applies it automatically.
+
+We get this on the wire from P to PE2:
+```
+Frame 2: 106 bytes on wire (848 bits), 106 bytes captured (848 bits)
+Ethernet II, Src: aa:c1:ab:cd:28:6e (aa:c1:ab:cd:28:6e), Dst: aa:c1:ab:a5:98:e8 (aa:c1:ab:a5:98:e8)
+MultiProtocol Label Switching Header, Label: 900001, Exp: 0, S: 0, TTL: 63
+MultiProtocol Label Switching Header, Label: 0 (IPv4 Explicit-Null), Exp: 0, S: 1, TTL: 63
+Internet Protocol Version 4, Src: 203.0.113.2, Dst: 203.0.113.1
+Internet Control Message Protocol
+```
+
+With IPv6 there is no mis-match between the packet type and the next-hop on the ingress PE, so it's sent as before with only the transport label:
+```
+Frame 1: 122 bytes on wire (976 bits), 122 bytes captured (976 bits)
+Ethernet II, Src: aa:c1:ab:a5:98:e8 (aa:c1:ab:a5:98:e8), Dst: aa:c1:ab:cd:28:6e (aa:c1:ab:cd:28:6e)
+MultiProtocol Label Switching Header, Label: 900003, Exp: 0, S: 1, TTL: 62
+Internet Protocol Version 6, Src: 2001:db8:187::2, Dst: 2001:db8:187::3
+Internet Control Message Protocol v6
+```
+It's quite a neat solution, sounds like Arista added it to get things to work in some inter-op scenario with a platform that expects the incoming label to be enough to determine the destination in all cases.
+
+### Cisco xRD
 
 
-Automatic inner-label - 
+#### Other vendors
 
-### Cisco
+I also tried IOS-XE, with the Cisco c8000v image (v26.2).  It does not seem possible to configure SR-MPLS with IPv6 on this platform so I went no further.  
 
 ### Arista + Juniper together
 
@@ -165,7 +238,7 @@ BGP-LU does not seem to work at all.  None of the vendors support using IPv6 nex
 
 Of the modes that worked, I would rank them this way in order of compliance:
 
-|Rank|LSP Mode|Description|
+|Rank|Last P Mode|Description|
 |1|1|Arbitary label used between P and PE|This seems to break none of the standards, assuming we accept RFC3032 when it suggests checking the network-layer header to find the protocol is acceptable.|
 |2||3|Implicit-null|This seems mostly ok too, we transmit a raw IPv4 packet over the link from P to PE.  What maybe doesn't fit here is that we are supposed to have an "IPv6 only core" yet we are sending raw IPv4 packets (EType 0x800) over it.|
 |3|3|Implicit-null with arista nerd hack|
