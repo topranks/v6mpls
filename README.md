@@ -134,21 +134,20 @@ There are also some labs defined with nodes from different vendors to test inter
 
 ## Results
 
-More detailed analysis of how each vendor behaved can be found in the specific lab directories.
-
 ### Juniper
 
-With Segment Routing, The Juniper devices were able to forward the IPv4 packets without problem for all three "Last P Modes".  The interfaces between P and PE routers need to have "family inet" configured on them, but no address or other configuration within that is needed.
+If "implicit null" is requested (mode 3) then the last P router will correctly inspect the IP version of the remaining packet after popping the ingress label.  It will then correctly apply the right EtherType in the L2 header based on whether the payload version is IPv4 or IPv6 (the outbound interface and dest. MAC can still be fixed based on the incoming label).
 
-In all cases the routers are inspecting the IP packet version after the last label is removed - whether at P with implicit null or on PE - and using that to determine which IP routing table to use when finding the external destination.
+If an arbitrary label is used (mode 1) then things also work.  The egress PE pops the label the packet arrives with, and then checks the IP version of the remaining payload.  It correctly forwards v4 or v6.  Interestingly the MPLS forwarding table on the egress PE shows the label 
 
-In mode 2 / explicit null the packet gets sent with a label of '2', expected based on the flags set for the prefix-SID.  But it results in an invalid MPLS packet on the wire, with outer label=2, and an IPv4 payload.  From tcpdump:
+To make this work on Juniper devices "family inet" needs to be configured on all P-PE interfaces, however no IP or other configuration under this is required.
+
+If we try to use explicit null things don't work, however.  We see the last P router swaps the incoming label to '2' as expected, creating an invalid packet with a single label=2, but an IPv4 payload.  This gets sent out to the PE:
 ```
 18:15:20.803764 aa:c1:ab:1c:a4:04 > aa:c1:ab:aa:c0:85, ethertype MPLS unicast (0x8847), length 102: MPLS (label 2 (IPv6 explicit NULL), tc 0, [S], ttl 62)
 	 [version 4 != 6] (invalid)
 ```
-
-And indeed the egress PE pops the label of 2 but then routes it in the correct IPv4 routing table.  Even though the MPLS forwarding table indicates this should always mean inet6.0 is used:
+However the PE just silently drops it.  We can see a clue as to why in this default MPLS forwarding entry all the Juniper routes have:
 ```
 admin@pe2> show route table mpls.0 label 2 exact 
 
@@ -159,11 +158,11 @@ mpls.0: 11 destinations, 11 routes (11 active, 0 holddown, 0 hidden)
                        to table inet6.0
 ```
 
-But hey if it works it works!
+A single label of 2 causes the packet forwarding decision to look at the inet6.0 table, which causes the forwarding to fail if the payload is actually IPv4.
 
 #### LDP
 
-I also tested LDP with Juniper which was less successful.  It works fine for mode 3 / implicit-null, but with explicit null the packet arrives at the egress PE with label of 2 again, and the PE always drops it (with or without 'family inet' on the incoming interface).  And I couldn't find a way to get mode 1 / UHP with LDP, for IPv6 or IPv4 packets.
+I also tested LDP with Juniper.  It still works fine for mode 3 / implicit-null, however I couldn't find a way to get mode 1 / UHP working with LDP, for either IPv6 or IPv4 packets.
 
 #### BGP-LU
 
@@ -230,6 +229,10 @@ Internet Control Message Protocol
 ```
 We have outer label of 2 - because the destination was an IPv6 loopback - and inner label of 0 - due to the IPv4 payload.  While the original RFC 3032 states label 2 should never have another label within it, this constraint was relaxed in [RFC4182](https://www.rfc-editor.org/info/rfc4182/)
 
+#### BGP-LU
+
+Again BGP-LU doesn't seem to be an option, there is no option to configure `ipv6 originate` under `address-family ipv4 labeled-unicast`.  So similar to Juniper RFC8950 and RFC8277 are separately supported, but they can't be combined.
+
 ### Cisco xRD
 
 On Cisco xRD we can configure things so they look like they'll work - but they don't.  Everything gets signalled as it should, and IPv6 traffic works just fine between CEs.  It also builds the IPv4 table on the PEs which look like it will forward IPv4, but in fact no packets get transmitted by the PEs.  The control plane suggests they should, but it doesn't happen:
@@ -250,6 +253,8 @@ I also tried IOS-XE, with the Cisco c8000v image (v26.2).  It does not seem poss
 ### Arista + Juniper together
 
 I also built some labs with an Arista and a Juniper PE, to see if they would work together.  For all 3 last-hop behaviours they worked fine together.  
+
+If the Arista 'afmismatch' command is added things still work, though the
 
 So it seems there is some multi-vendor compatibility, at least with these vendors.
 
