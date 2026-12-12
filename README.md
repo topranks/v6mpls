@@ -130,9 +130,9 @@ There are also some labs defined with nodes from different vendors to test inter
 
 [Arista PE + Juniper PE with Juniper P](interop-sr-pjunos)
 [Arista PE + Juniper PE with Arista P](interop-sr-parista)
-[Arista PE + Juniper PE with two PS, one Juniper, one Arista](interop-sr-4node)
+[Arista PE + Juniper PE with two Ps, one Juniper, one Arista](interop-sr-4node)
 
-## Result Summary
+## Results
 
 More detailed analysis of how each vendor behaved can be found in the specific lab directories.
 
@@ -249,7 +249,9 @@ I also tried IOS-XE, with the Cisco c8000v image (v26.2).  It does not seem poss
 
 ### Arista + Juniper together
 
-I also built a few labs with both Arista and Juniper devices, to confirm they play nice together.  For all modes things worked ok, 
+I also built some labs with an Arista and a Juniper PE, to see if they would work together.  For all 3 last-hop behaviours they worked fine together.  
+
+So it seems there is some multi-vendor compatibility, at least with these vendors.
 
 ## Conclusion
 
