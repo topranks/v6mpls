@@ -128,26 +128,28 @@ The topology files, startup configs and results of testing can be found in the r
 
 There are also some labs defined with nodes from different vendors to test interoperability:
 
-[Arista PE + Juniper PE with Juniper P](interop-sr-pjunos)
-[Arista PE + Juniper PE with Arista P](interop-sr-parista)
-[Arista PE + Juniper PE with two Ps, one Juniper, one Arista](interop-sr-4node)
+[Arista PE + Juniper PE with Juniper P](interop-sr-pjunos) 
+[Arista PE + Juniper PE with Arista P](interop-sr-parista) 
+[Arista PE + Juniper PE with two Ps, one Juniper, one Arista](interop-sr-4node) 
 
 ## Results
 
 ### Juniper
 
+In all cases PE1 processes the BGP route from PE2 correctly, and we see packets for IPv4 destinations with PE2's IPv6 loopback being sent out with the MPLS label bound to that IPv6 address.  Whether it works or not depends on how we signal the labels for the IPv6 loopback:
+
 If "implicit null" is requested (mode 3) then the last P router will correctly inspect the IP version of the remaining packet after popping the ingress label.  It will then correctly apply the right EtherType in the L2 header based on whether the payload version is IPv4 or IPv6 (the outbound interface and dest. MAC can still be fixed based on the incoming label).
 
-If an arbitrary label is used (mode 1) then things also work.  The egress PE pops the label the packet arrives with, and then checks the IP version of the remaining payload.  It correctly forwards v4 or v6.  Interestingly the MPLS forwarding table on the egress PE shows the label 
+If an arbitrary label is used (mode 1) then things also work.  The egress PE pops the label the packet arrives with, and then checks the IP version of the remaining payload.  It correctly forwards v4 or v6.
 
-To make this work on Juniper devices "family inet" needs to be configured on all P-PE interfaces, however no IP or other configuration under this is required.
+To make these modes work on Juniper devices "family inet" needs to be configured on all P-PE interfaces, however no IP or other configuration under this is required.
 
-If we try to use explicit null things don't work, however.  We see the last P router swaps the incoming label to '2' as expected, creating an invalid packet with a single label=2, but an IPv4 payload.  This gets sent out to the PE:
+If the perfix SID is signalled to use explicit null (mode 2) things don't work, however.  We see the last P router swaps the incoming label to '2' as expected, creating an invalid packet with a single label=2, but an IPv4 payload.  This gets sent out to the PE:
 ```
 18:15:20.803764 aa:c1:ab:1c:a4:04 > aa:c1:ab:aa:c0:85, ethertype MPLS unicast (0x8847), length 102: MPLS (label 2 (IPv6 explicit NULL), tc 0, [S], ttl 62)
 	 [version 4 != 6] (invalid)
 ```
-However the PE just silently drops it.  We can see a clue as to why in this default MPLS forwarding entry all the Juniper routes have:
+PE2 just silently drops this packet.  We can see a clue as to why in this default MPLS forwarding entry all the Juniper routes have:
 ```
 admin@pe2> show route table mpls.0 label 2 exact 
 
@@ -157,8 +159,20 @@ mpls.0: 11 destinations, 11 routes (11 active, 0 holddown, 0 hidden)
 2                  *[MPLS/0] 03:50:54, metric 1
                        to table inet6.0
 ```
+Packets arriving with label=2 are always looked up in the inet6.0 table.  So if the payload is IPv4 it fails.
 
-A single label of 2 causes the packet forwarding decision to look at the inet6.0 table, which causes the forwarding to fail if the payload is actually IPv4.
+Interestingly, however, if we go back to mode 1, we see that the arbitrary label it has bound to the IPv6 loopback also points to table inet6.0:
+```
+admin@pe2> show route table mpls.0 label 400003 exact 
+
+mpls.0: 13 destinations, 13 routes (13 active, 0 holddown, 0 hidden)
++ = Active Route, - = Last Active, * = Both
+
+400003             *[L-ISIS/14] 00:08:08, metric 0
+                       to table inet6.0, Pop
+```
+Yet in that case the device inspects the version header and routes via eiter inet.0 or inet6.0 based on the type of packet it sees.
+
 
 #### LDP
 
@@ -170,7 +184,9 @@ I also tested BGP-LU for the sake of completeness, but it also does not work.  C
 
 ### Arista
 
-Arista worked much the same as Juniper, all three modes worked.  Modes 1 and 2 worked the same.  Again we see the invalid packet with label=2 and payload=IPv4 when explicit null is used, but the egress PE correctly detects the IP version and forwards it to CE.
+The Arista lab was the most successful.  Again the ingress PE happily sent IPv4 packets encapsulated with the label matching the IPv6 next-hop, but with Arista all three "last P" 
+
+Modes 1 and 2 worked the same.  Again we see the invalid packet with label=2 and payload=IPv4 when explicit null is used, but the egress PE correctly detects the IP version and forwards it to CE.
 
 One interesting node when implicit null is used (for example), we can see "payload autoDecide" after the pop operation on the P router, referring to the fact it needs to inspect the payload to know what EtherType to use (the interface and MAC information it sends on is still static based on the label).
 ```
