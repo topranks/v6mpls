@@ -219,14 +219,37 @@ Internet Control Message Protocol v6
 ```
 It's quite a neat solution, sounds like Arista added it to get things to work in some inter-op scenario with a platform that expects the incoming label to be enough to determine the destination in all cases.
 
+One interesting case is if it's enabled when explicit-null is signalled, that results in this packet between P and PE2:
+```
+Frame 1: 106 bytes on wire (848 bits), 106 bytes captured (848 bits)
+Ethernet II, Src: aa:c1:ab:a5:98:e8 (aa:c1:ab:a5:98:e8), Dst: aa:c1:ab:cd:28:6e (aa:c1:ab:cd:28:6e)
+MultiProtocol Label Switching Header, Label: 2 (IPv6 Explicit-Null), Exp: 0, S: 0, TTL: 62
+MultiProtocol Label Switching Header, Label: 0 (IPv4 Explicit-Null), Exp: 0, S: 1, TTL: 63
+Internet Protocol Version 4, Src: 203.0.113.1, Dst: 203.0.113.2
+Internet Control Message Protocol
+```
+We have outer label of 2 - because the destination was an IPv6 loopback - and inner label of 0 - due to the IPv4 payload.  While the original RFC 3032 states label 2 should never have another label within it, this constraint was relaxed in [RFC4182](https://www.rfc-editor.org/info/rfc4182/)
+
 ### Cisco xRD
 
+On Cisco xRD we can configure things so they look like they'll work - but they don't.  Everything gets signalled as it should, and IPv6 traffic works just fine between CEs.  It also builds the IPv4 table on the PEs which look like it will forward IPv4, but in fact no packets get transmitted by the PEs.  The control plane suggests they should, but it doesn't happen:
+```
+RP/0/RP0/CPU0:pe1#show cef ipv4 203.0.113.2/32 internal | inc LABEL_INFO     
+Sun Nov 22 01:10:06.640 UTC
+          LABEL_INFO => [default [o-label:16003 l-label:16003 type:0 flags:[linked to ipv4, linked to lsw, ipv6, recycle] ext-flags:[none] stats-key:[0x3e8300000000]]] obj-id:[N/A][0x3089344818]]}
+              LABEL_INFO => [default [o-label:16003 l-label:16003 type:0 flags:[linked to ipv4, linked to lsw, ipv6, recycle] ext-flags:[none] stats-key:[0x3e8300000000]]] obj-id:[N/A][0x3089344818]]}
+```
+The debugs are kind of ambiguous it's hard to see exactly what happens, but the control plane appears to be writing cheques the data-plane can't cash.
 
-#### Other vendors
+Whether this is just a problem with the xRD control-plane software based approach I cannot say, it is entirely possibly that on real Cisco hardware it works, or at least does more than we seen here.
+
+### Other vendors
 
 I also tried IOS-XE, with the Cisco c8000v image (v26.2).  It does not seem possible to configure SR-MPLS with IPv6 on this platform so I went no further.  
 
 ### Arista + Juniper together
+
+I also built a few labs with both Arista and Juniper devices, to confirm they play nice together.  For all modes things worked ok, 
 
 ## Conclusion
 
