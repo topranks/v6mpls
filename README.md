@@ -94,13 +94,33 @@ There is no mode defined which uses implicit null without BGP-LU.  That would in
 
 ### IP header inspection
 
-The original MPLS standards are a little unclear about when routers may need to inspect the IP payload of labelled packets.  Many older routers were unable to do this kind of packet recirculation and inspect headers multiple times (still true today in some cases), but its worth knowing what the standards say:
+The ideal in label-switching is when all information needed to forward a packet is fixed based on the incoming topmost label.  This should provide:
+
+* The outbound interface to send the packet on
+* The label operation - SWAP/PUSH/POP
+* If the outbound interface is Ethernet:
+  * The Ethertype to use
+    * Always 0x8847 if the packet is an MPLS packet
+    * Either 0x0800 (IPv4) or 0x86DD (IPv6) if the packet is plain IP
+  * The destination MAC address to use (this should come from ARP/ND for the outbound link's other-side IP)
+
+In the scenario we are considering it may not be possible to always have a fixed set of header encapsulations solely based on the incoming label.  Specifically whether the payload is IPv4 or IPv6 might play a role, which would require inspecting the inner IP header not just the topmost label.
+
+The original MPLS standards are a little unclear about when routers may need to inspect the IP payload of labelled packets.  Many older routers were unable to do this kind of packet recirculation / repeat header inspection (still true today in some cases), but its worth knowing what the standards say:
 
 [RFC3031 section 2.1](https://www.rfc-editor.org/info/rfc3031/#section-2.1) states that _"In the MPLS forwarding paradigm, once a packet is assigned to a FEC, no further header analysis is done by subsequent routers; all forwarding is driven by the labels."_
 
 [RFC3032 section 2.2](https://www.ietf.org/ietf-ftp/rfc/rfc3032.html#section-2.2) states that _"the identity of the network layer protocol must be inferable from the value of the label which is popped from the bottom of the stack"_.  But then immediately goes on to say that _"the label must be one which is used ONLY for packets of a particular network layer, or the label must be one which is used ONLY for a specified set of network layer protocols, where packets of the specified network layers can be distinguished by inspection of the network layer header."_
 
+
+### Get to the point
+
+
+
 That last sentence would seem to provide for a single label to carry both IPv4 or IPv6 packets, with routers inspecting the "network layer header" (IP version) to distinguish between them (the behaviour required in 4PE modes 8.4 and 8.5.)
+
+
+The point of all this is there are various modes of operation for MPLS (specifically on the last hop across core), some BGP considerations, and 
 
 ## Lab Images
 
