@@ -68,11 +68,11 @@ To add to the fun there are also several BGP address families which include a la
 
 This results in two labels on the packet, which can be thought of as a "stack" (hence push/pop/swap terminology as in the last section).  The bottom label is the one from BGP, the topmost label is the one bound to the egress PE loopback by the IGP (or LDP).
 
-[BGP Labelled Unicast](https://www.rfc-editor.org/info/rfc8277/) is a BGP SAFI which attaches a label to regular unicast BGP routes.  It is used in the [6PE](https://www.rfc-editor.org/info/rfc4798) standard to include a label with IPv6 routes announced with IPv4 next-hops.  The use of an inner label in this way provides flexibility, separating the address-family of the IP payload from the address family of the destination (PE loopback / BGP next-hop).  When the egress PE sees a packet with this label it announced in BGP it knows the address family, and thus what routing table to look up the destination in.
+[BGP Labelled Unicast](https://www.rfc-editor.org/info/rfc8277/) is a BGP SAFI which attaches a label to regular unicast BGP routes.  It is used in the [6PE](https://www.rfc-editor.org/info/rfc4798) standard to include a label with IPv6 routes announced with IPv4 next-hops.  The use of an inner label in this way provides flexibility, separating the address-family of the IP payload from the address family of the next-hop / egress PE.  Becasue PEs are attaching labels to BGP routes they can be aware when they see that label what address family its payload contains.
 
 Several other BGP address families, like [VPNv4](https://www.rfc-editor.org/info/rfc4364/) and [EVPN](https://www.rfc-editor.org/info/rfc9136/), also send labels along with routes.  In both cases the service label included in BGP announcements represents a specific VRF table on the egress PE.
 
-Here I want to avoid sending labels in BGP, though it's a perfectly valid approach.  That means using regular unicast BGP rather than BGP-LU.  And definitely not VPNv4 or EVPN, as which would require defining a VRF for the IPv4 internet table.
+Here I'd prefer to avoid sending labels in BGP, though it's a valid approach.  That means using regular unicast BGP rather than BGP-LU.  And definitely not VPNv4 or EVPN, as which would require putting the internet routing table in a VRF.
 
 ### 4PE
 
